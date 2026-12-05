@@ -27,9 +27,10 @@ namespace LayoutSwitcher
                 {
                     string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LayoutSwitcher");
                     var exclusions = new AppExclusions(Path.Combine(folder, "excluded-apps.txt"));
+                    var dictionary = new PersonalDictionary(Path.Combine(folder, "personal-dictionary.txt"));
                     using (var minecraft = new MinecraftChatDetector())
-                    using (var switcher = new KeyboardSwitcher(new CorrectionEngine(), exclusions, minecraft))
-                    using (var tray = new Tray(switcher, exclusions, minecraft))
+                    using (var switcher = new KeyboardSwitcher(new CorrectionEngine(dictionary), exclusions, minecraft))
+                    using (var tray = new Tray(switcher, exclusions, minecraft, dictionary))
                         Application.Run(tray);
                 }
                 catch (Exception error)
@@ -47,7 +48,7 @@ namespace LayoutSwitcher
         private readonly Icon trayImage;
         private readonly ClipboardShortcut clipboardShortcut;
 
-        public Tray(KeyboardSwitcher switcher, AppExclusions exclusions, MinecraftChatDetector minecraft)
+        public Tray(KeyboardSwitcher switcher, AppExclusions exclusions, MinecraftChatDetector minecraft, PersonalDictionary dictionary)
         {
             using (var stream = typeof(Tray).Assembly.GetManifestResourceStream("LayoutSwitcher.ico"))
                 trayImage = new Icon(stream, SystemInformation.SmallIconSize);
@@ -68,12 +69,15 @@ namespace LayoutSwitcher
             var minecraftIndicator = new ToolStripMenuItem("Автоисправление в чате Minecraft") { CheckOnClick = true };
             minecraftIndicator.CheckedChanged += delegate { minecraft.Enabled = minecraftIndicator.Checked; };
             menu.Items.Add(minecraftIndicator);
+            menu.Items.Add("Личный словарь…", null, delegate
+            {
+                EditList(switcher, "Личный словарь", "Введите правильное написание, по одному слову на строку.\nЕсли нужны разные формы, добавьте каждую отдельно.",
+                    dictionary.List(), dictionary.Save);
+            });
             menu.Items.Add("Исключения для приложений…", null, delegate
             {
-                bool wasEnabled = switcher.Enabled;
-                switcher.Enabled = false;
-                try { EditExclusions(exclusions); }
-                finally { switcher.Enabled = wasEnabled; }
+                EditList(switcher, "Исключения для приложений", "Введите по одному имени программы на строку.\nНапример, notepad.exe или Code.exe.",
+                    exclusions.List(), exclusions.Save);
             });
             menu.Items.Add("Как пользоваться", null, delegate
             {
@@ -83,6 +87,11 @@ namespace LayoutSwitcher
                     "Ctrl+Alt+B — исправить скопированный текст в буфере обмена.\n\n" +
                     "Используются Русская и Английская (США) раскладки.",
                     "Переключатель RU / EN", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            });
+            menu.Items.Add("Источники словарей…", null, delegate
+            {
+                using (var reader = new StreamReader(typeof(Tray).Assembly.GetManifestResourceStream("Dictionary-notice.txt")))
+                    MessageBox.Show(reader.ReadToEnd(), "Источники словарей", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход", null, delegate { ExitThread(); });
@@ -111,11 +120,19 @@ namespace LayoutSwitcher
             icon.ShowBalloonTip(2200, "Переключатель RU / EN", status, ToolTipIcon.Info);
         }
 
-        private static void EditExclusions(AppExclusions exclusions)
+        private static void EditList(KeyboardSwitcher switcher, string title, string instructions, string[] lines, Action<string[]> saveList)
+        {
+            bool wasEnabled = switcher.Enabled;
+            switcher.Enabled = false;
+            try { ShowListEditor(title, instructions, lines, saveList); }
+            finally { switcher.Enabled = wasEnabled; }
+        }
+
+        private static void ShowListEditor(string title, string instructions, string[] lines, Action<string[]> saveList)
         {
             using (var window = new Form())
             {
-                window.Text = "Исключения для приложений";
+                window.Text = title;
                 window.StartPosition = FormStartPosition.CenterScreen;
                 window.ClientSize = new Size(480, 265);
                 window.MinimumSize = new Size(380, 240);
@@ -126,8 +143,8 @@ namespace LayoutSwitcher
                 layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                 layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-                var label = new Label { AutoSize = true, Text = "Введите по одному имени программы на строку.\nНапример, notepad.exe или Code.exe." };
-                var names = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Lines = exclusions.List() };
+                var label = new Label { AutoSize = true, Text = instructions };
+                var entries = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Lines = lines };
                 var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
                 var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true };
                 var save = new Button { Text = "Сохранить", AutoSize = true };
@@ -135,23 +152,23 @@ namespace LayoutSwitcher
                 {
                     try
                     {
-                        exclusions.Save(names.Lines);
+                        saveList(entries.Lines);
                         window.DialogResult = DialogResult.OK;
                     }
                     catch (Exception error)
                     {
-                        MessageBox.Show(window, error.Message, "Список исключений", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(window, error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
                 };
 
                 buttons.Controls.Add(cancel);
                 buttons.Controls.Add(save);
                 layout.Controls.Add(label, 0, 0);
-                layout.Controls.Add(names, 0, 1);
+                layout.Controls.Add(entries, 0, 1);
                 layout.Controls.Add(buttons, 0, 2);
                 window.Controls.Add(layout);
                 window.CancelButton = cancel;
-                window.ActiveControl = names;
+                window.ActiveControl = entries;
                 window.ShowDialog();
             }
         }

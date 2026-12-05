@@ -1,0 +1,17 @@
+Словари LayoutSwitcher
+
+FrequencyWords — Hermit Dave, набор 2018 года на основе OPUS OpenSubtitles 2018.
+https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+https://opus.nlpl.eu/
+https://www.opensubtitles.org/
+
+wordfreq — Robyn Speer (2022), Zenodo, DOI 10.5281/zenodo.7199437.
+https://github.com/rspeer/wordfreq/tree/912caf64b657478d1dff1138efdc078947d54bb1
+https://doi.org/10.5281/zenodo.7199437
+Источники wordfreq включают Google Books Ngrams, Wikipedia, ParaCrawl, Leeds Internet Corpus и OpenSubtitles.
+Свободно доступные данные SUBTLEX-US подготовили Marc Brysbaert и Boris New. Авторы SUBTLEX-UK — Walter J. B. van Heuven, Paweł Mandera, Emmanuel Keuleers и Marc Brysbaert.
+https://crr.ugent.be/programs-data/subtitle-frequencies
+
+При подготовке расширения словари отфильтрованы по частоте и алфавиту, объединены и очищены от дублей.
+Лицензия словарных данных — Creative Commons Attribution-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-sa/4.0/
