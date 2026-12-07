@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace LayoutSwitcher
 {
@@ -43,6 +44,8 @@ namespace LayoutSwitcher
 
     internal sealed class Tray : ApplicationContext
     {
+        private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string StartupValue = "LayoutSwitcher";
         private readonly NotifyIcon icon;
         private readonly ContextMenuStrip menu;
         private readonly Icon trayImage;
@@ -63,9 +66,6 @@ namespace LayoutSwitcher
                 icon.Text = switcher.Enabled ? "Переключатель RU / EN" : "Переключатель RU / EN — пауза";
             };
             menu.Items.Add(enabled);
-            var clipboard = new ToolStripMenuItem("Исправить скопированный текст");
-            clipboard.Click += delegate { ConvertClipboard(); };
-            menu.Items.Add(clipboard);
             var minecraftIndicator = new ToolStripMenuItem("Автоисправление в чате Minecraft") { CheckOnClick = true };
             minecraftIndicator.CheckedChanged += delegate { minecraft.Enabled = minecraftIndicator.Checked; };
             menu.Items.Add(minecraftIndicator);
@@ -73,11 +73,6 @@ namespace LayoutSwitcher
             {
                 EditList(switcher, "Личный словарь", "Введите правильное написание, по одному слову на строку.\nЕсли нужны разные формы, добавьте каждую отдельно.",
                     dictionary.List(), dictionary.Save);
-            });
-            menu.Items.Add("Исключения для приложений…", null, delegate
-            {
-                EditList(switcher, "Исключения для приложений", "Введите по одному имени программы на строку.\nНапример, notepad.exe или Code.exe.",
-                    exclusions.List(), exclusions.Save);
             });
             menu.Items.Add("Как пользоваться", null, delegate
             {
@@ -88,13 +83,7 @@ namespace LayoutSwitcher
                     "Используются Русская и Английская (США) раскладки.",
                     "Переключатель RU / EN", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
-            menu.Items.Add("Источники словарей…", null, delegate
-            {
-                using (var reader = new StreamReader(typeof(Tray).Assembly.GetManifestResourceStream("Dictionary-notice.txt")))
-                    MessageBox.Show(reader.ReadToEnd(), "Источники словарей", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            });
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Выход", null, delegate { ExitThread(); });
+            menu.Items.Add("Настройки…", null, delegate { ShowSettings(switcher, exclusions); });
 
             icon = new NotifyIcon
             {
@@ -104,14 +93,98 @@ namespace LayoutSwitcher
                 Visible = true
             };
             clipboardShortcut = new ClipboardShortcut(ConvertClipboard);
-            if (clipboardShortcut.Registered)
-                clipboard.ShortcutKeyDisplayString = "Ctrl+Alt+B";
 
             bool layoutsReady = WindowsInput.FindLayout(WindowsInput.EnglishLayout) != IntPtr.Zero &&
                 WindowsInput.FindLayout(WindowsInput.RussianLayout) != IntPtr.Zero;
             icon.ShowBalloonTip(3500, "Переключатель RU / EN",
                 layoutsReady ? "Автоисправление включено. Попробуйте ghbdtn и пробел в английской раскладке."
                     : "Добавьте в параметрах Windows раскладки Русская и Английская (США).", ToolTipIcon.Info);
+        }
+
+        private bool settingsOpen;
+
+        private void ShowSettings(KeyboardSwitcher switcher, AppExclusions exclusions)
+        {
+            if (settingsOpen)
+                return;
+
+            settingsOpen = true;
+            try
+            {
+                using (var window = new Form
+                {
+                    Text = "Настройки LayoutSwitcher",
+                    StartPosition = FormStartPosition.CenterScreen,
+                    FormBorderStyle = FormBorderStyle.FixedDialog,
+                    ClientSize = new Size(360, 232),
+                    MaximizeBox = false,
+                    MinimizeBox = false,
+                    Icon = trayImage
+                })
+                {
+                    var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+                        WrapContents = false, Padding = new Padding(12), AutoScroll = true };
+                    var startup = new CheckBox { Text = "Запускать вместе с Windows", AutoSize = true, AutoCheck = false };
+                    string command = "\"" + Application.ExecutablePath + "\"";
+                    try
+                    {
+                        using (var key = Registry.CurrentUser.OpenSubKey(StartupKey))
+                            startup.Checked = key != null && string.Equals(key.GetValue(StartupValue) as string,
+                                command, StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch (Exception)
+                    {
+                        startup.Enabled = false;
+                    }
+                    startup.Click += delegate
+                    {
+                        try
+                        {
+                            bool enable = !startup.Checked;
+                            if (enable && command.Length > 260)
+                                throw new InvalidOperationException("Переместите EXE в папку с более коротким путём и повторите попытку.");
+                            using (var key = Registry.CurrentUser.CreateSubKey(StartupKey))
+                            {
+                                if (enable)
+                                    key.SetValue(StartupValue, command, RegistryValueKind.String);
+                                else
+                                    key.DeleteValue(StartupValue, false);
+                            }
+                            startup.Checked = enable;
+                        }
+                        catch (Exception error)
+                        {
+                            MessageBox.Show(window, error.Message, "Автозапуск LayoutSwitcher", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    };
+                    layout.Controls.Add(startup);
+                    AddSettingsButton(layout, clipboardShortcut.Registered
+                        ? "Исправить скопированный текст (Ctrl+Alt+B)" : "Исправить скопированный текст", ConvertClipboard);
+                    AddSettingsButton(layout, "Исключения для приложений…", delegate
+                    {
+                        EditList(switcher, "Исключения для приложений", "Введите по одному имени программы на строку.\nНапример, notepad.exe или Code.exe.",
+                            exclusions.List(), exclusions.Save);
+                    });
+                    AddSettingsButton(layout, "Источники словарей…", delegate
+                    {
+                        using (var reader = new StreamReader(typeof(Tray).Assembly.GetManifestResourceStream("Dictionary-notice.txt")))
+                            MessageBox.Show(window, reader.ReadToEnd(), "Источники словарей", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    });
+                    AddSettingsButton(layout, "Закрыть настройки", delegate { window.DialogResult = DialogResult.Cancel; });
+                    AddSettingsButton(layout, "Выйти из LayoutSwitcher", delegate { window.DialogResult = DialogResult.Yes; });
+                    window.Controls.Add(layout);
+                    if (window.ShowDialog() == DialogResult.Yes)
+                        ExitThread();
+                }
+            }
+            finally { settingsOpen = false; }
+        }
+
+        private static void AddSettingsButton(FlowLayoutPanel layout, string text, Action action)
+        {
+            var button = new Button { Text = text, AutoSize = true, MinimumSize = new Size(308, 28) };
+            button.Click += delegate { action(); };
+            layout.Controls.Add(button);
         }
 
         private void ConvertClipboard()
